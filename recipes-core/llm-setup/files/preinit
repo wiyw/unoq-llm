@@ -1,0 +1,51 @@
+#!/bin/busybox sh
+# /sbin/preinit - early userspace before sysvinit: mount volatile filesystems,
+# bring up usb0 and SSH first, then apply the LLM tuning, then hand over to init.
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+export PATH
+
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts 2>/dev/null
+
+mount -t tmpfs -o mode=1777,nosuid,nodev,size=128M tmpfs /tmp 2>/dev/null
+mount -t tmpfs -o mode=0755,nosuid,nodev,size=64M tmpfs /run 2>/dev/null
+mkdir -p /var/volatile /var/log /var/cache/opencl
+mount -t tmpfs -o mode=0755,size=64M tmpfs /var/volatile 2>/dev/null
+mount -t tmpfs -o mode=0755,size=32M tmpfs /var/log 2>/dev/null
+mount -t tmpfs -o mode=0755,size=128M tmpfs /var/cache/opencl 2>/dev/null
+mount -t tmpfs -o mode=1777,huge=always tmpfs /dev/shm 2>/dev/null || \
+    mount -t tmpfs -o mode=1777 tmpfs /dev/shm 2>/dev/null
+
+if [ -x /sbin/mdev ]; then
+    /sbin/mdev -s
+    echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null
+fi
+
+# SSH first: the rootfs is read-only, so host keys live in a tmpfs.
+DROPBEAR=$(command -v dropbear)
+if [ -n "$DROPBEAR" ]; then
+    mkdir -p /etc/dropbear
+    if ! touch /etc/dropbear/.writable 2>/dev/null; then
+        mount -t tmpfs -o mode=0700 tmpfs /etc/dropbear 2>/dev/null
+    fi
+    KEYGEN=$(command -v dropbearkey)
+    if [ -n "$KEYGEN" ]; then
+        [ -e /etc/dropbear/dropbear_ed25519_host_key ] || \
+            "$KEYGEN" -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >/dev/null 2>&1
+        [ -e /etc/dropbear/dropbear_rsa_host_key ] || \
+            "$KEYGEN" -t rsa -s 2048 -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1
+    fi
+    if [ -x /etc/init.d/dropbear ]; then
+        /etc/init.d/dropbear start
+    else
+        "$DROPBEAR" -R
+    fi
+fi
+
+[ -x /etc/init.d/llm-setup ] && /etc/init.d/llm-setup start
+
+exec /sbin/init

@@ -1,0 +1,20 @@
+# /etc/default/llm-setup
+MODEL="/usr/share/models/model-q4_0.gguf"
+DRAFT_MODEL="/usr/share/models/draft-q4_0.gguf"
+LLAMA_PORT="8080"
+LLAMA_CTX="4096"
+LLAMA_BATCH="512"
+LLAMA_UBATCH="512"
+GADGET_FUNCTION="ecm"
+USB_IP="192.168.7.2"
+USB_DHCP="1"
+ZRAM_SIZE="512M"
+START_LLAMA="1"
+MARK_BOOT_SUCCESSFUL="1"
+KV_TYPE="q8_0"          # use f16 if q8_0 KV crashes (OpenCL SET_ROWS bug)
+OPENCL_XMEM_GEMM="1"
+# OPENCL_LARGE_BUFFER="1"
+# OPENCL_FA_TUNE="dk:dv:bm:bn:nsplit:thr"
+# OPENCL_E17_QUIRKS="1"
+LOAD_MODE="mmap+mlock"  # mlock = old --no-mmap (duplicates the model in RAM with /dev/shm)
+CACHE_RAM="256"         # MiB of prompt cache; llama.cpp defaults to 8192

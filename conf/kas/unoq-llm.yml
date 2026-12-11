@@ -1,0 +1,41 @@
+header:
+  version: 14
+
+repos:
+  meta-openembedded:
+    url: https://github.com/openembedded/meta-openembedded
+    branch: master
+    layers:
+      meta-oe:
+
+bblayers_conf_header:
+  unoq-llm: |
+    BBLAYERS:append = " /home/greyson/yocto/meta-unoq-llm"
+
+local_conf_header:
+  unoq-llm-toolchain-init: |
+    TCLIBC = "glibc"
+    INIT_MANAGER = "sysvinit"
+    VIRTUAL-RUNTIME_dev_manager = "busybox-mdev"
+    DISTRO_FEATURES:remove = "systemd wayland x11 opengl vulkan glvnd bluetooth alsa pulseaudio nfs wifi"
+    DISTRO_FEATURES:append = " opencl"
+    MACHINE_FEATURES:remove = "alsa bluetooth"
+
+  unoq-llm-image: |
+    IMAGE_LINGUAS = ""
+    NO_RECOMMENDATIONS = "1"
+    IMAGE_FEATURES += "read-only-rootfs"
+    EXTRA_IMAGE_FEATURES += "debug-tweaks ssh-server-dropbear"
+    IMAGE_INSTALL:append = " dropbear llama-cpp llm-setup iproute2 util-linux kmod qbootctl linux-firmware-qcom-adreno-a702 linux-firmware-qcom-qcm2290-adreno qcom-adreno-cl kgsl-dlkm opencl-icd-loader"
+    IMAGE_INSTALL:remove = "android-tools-adbd android-tools-adbd-cmdline"
+    BAD_RECOMMENDATIONS += "android-tools-adbd android-tools-adbd-cmdline"
+
+  unoq-llm-kernel: |
+    KERNEL_CMDLINE_EXTRA:append = " quiet loglevel=0 mitigations=off isolcpus=1,2,3 rcu_nocbs=1,2,3 irqaffinity=0 nohz_full=1-3 usbcore.autosuspend=-1 cpuidle.off=1 init_on_alloc=0 init_on_free=0 random.trust_cpu=on sched_autogroup_enabled=0 workqueue.power_efficient=0 init=/sbin/preinit ro"
+
+  unoq-llm-build: |
+    BB_NUMBER_THREADS = "8"
+    PARALLEL_MAKE = "-j 6"
+
+target:
+  - core-image-minimal

@@ -1,0 +1,272 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          llm-setup
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: UNO Q LLM tuning, USB gadget and llama-server
+### END INIT INFO
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+PIDFILE=/run/llama-server.pid
+LOG=/var/log/llama-server.log
+
+[ -r /etc/default/llm-setup ] && . /etc/default/llm-setup
+: "${MODEL:=/usr/share/models/model-q4_0.gguf}"
+: "${DRAFT_MODEL:=/usr/share/models/draft-q4_0.gguf}"
+: "${LLAMA_PORT:=8080}"
+: "${LLAMA_CTX:=4096}"
+: "${LLAMA_BATCH:=512}"
+: "${LLAMA_UBATCH:=512}"
+: "${KV_TYPE:=q8_0}"
+: "${LOAD_MODE:=mmap+mlock}"
+: "${CACHE_RAM:=256}"
+: "${GADGET_FUNCTION:=ecm}"
+: "${USB_IP:=192.168.7.2}"
+: "${ZRAM_SIZE:=512M}"
+: "${START_LLAMA:=1}"
+: "${MARK_BOOT_SUCCESSFUL:=1}"
+
+SHM_MODEL=/dev/shm/model.gguf
+SHM_DRAFT=/dev/shm/draft.gguf
+
+log() { echo "llm-setup: $*"; }
+try_modprobe() { modprobe "$1" 2>/dev/null || true; }
+
+setup_usb_gadget() {
+    # usb0 owns the USB-C port exclusively: stop adbd and unbind any other gadget.
+    for p in $(pidof adbd 2>/dev/null); do kill "$p" 2>/dev/null; done
+    for g in /sys/kernel/config/usb_gadget/*; do
+        [ -e "$g/UDC" ] && echo "" > "$g/UDC" 2>/dev/null
+    done
+
+    try_modprobe libcomposite
+    try_modprobe usb_f_ecm
+    try_modprobe usb_f_rndis
+    try_modprobe dwc3
+
+    G=/sys/kernel/config/usb_gadget/g1
+    if [ ! -d "$G" ]; then
+        mkdir -p "$G"
+        echo 0x1d6b > "$G/idVendor"
+        echo 0x0104 > "$G/idProduct"
+        echo 0x0100 > "$G/bcdDevice"
+        echo 0x0200 > "$G/bcdUSB"
+        mkdir -p "$G/strings/0x409"
+        echo "Arduino" > "$G/strings/0x409/manufacturer"
+        echo "UNO Q LLM" > "$G/strings/0x409/product"
+        echo "unoq-llm-0001" > "$G/strings/0x409/serialnumber"
+        mkdir -p "$G/configs/c.1/strings/0x409"
+        echo "usb0" > "$G/configs/c.1/strings/0x409/configuration"
+        echo 500 > "$G/configs/c.1/MaxPower"
+    fi
+    case "$GADGET_FUNCTION" in
+        rndis) F=rndis ;;
+        *)     F=ecm ;;
+    esac
+    [ -d "$G/functions/$F.usb0" ] || mkdir -p "$G/functions/$F.usb0"
+    [ -e "$G/configs/c.1/$F.usb0" ] || ln -s "$G/functions/$F.usb0" "$G/configs/c.1/"
+
+    UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+    if [ -n "$UDC" ] && [ "$(cat "$G/UDC" 2>/dev/null)" != "$UDC" ]; then
+        echo "$UDC" > "$G/UDC"
+    fi
+
+    i=0
+    while [ ! -d /sys/class/net/usb0 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    ip link set usb0 up 2>/dev/null || true
+    ip addr replace "${USB_IP}/24" dev usb0 2>/dev/null || true
+    ip link set usb0 mtu 4096 2>/dev/null || ip link set usb0 mtu 1500 2>/dev/null || true
+
+    # Never let USB runtime suspend add latency to the gadget link.
+    echo -1 > /sys/module/usbcore/parameters/autosuspend 2>/dev/null || true
+    for p in /sys/bus/usb/devices/*/power/control; do
+        echo on > "$p" 2>/dev/null || true
+    done
+}
+
+start_usb_dhcp() {
+    # Hand the host 192.168.7.10 so SSH works with no static setup on the Mac.
+    [ "${USB_DHCP:-1}" = "1" ] || return 0
+    command -v udhcpd >/dev/null 2>&1 || return 0
+    [ -d /sys/class/net/usb0 ] || return 0
+    pidof udhcpd >/dev/null 2>&1 && return 0
+    cat > /run/udhcpd-usb0.conf <<EOF2
+start 192.168.7.10
+end 192.168.7.20
+interface usb0
+lease_file /run/udhcpd-usb0.leases
+opt subnet 255.255.255.0
+opt router $USB_IP
+opt dns $USB_IP
+EOF2
+    udhcpd /run/udhcpd-usb0.conf
+}
+
+setup_governors() {
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [ -w "$g" ] && echo performance > "$g"
+    done
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
+        [ -w "$f" ] && cat "${f%scaling_min_freq}scaling_max_freq" > "$f" 2>/dev/null
+    done
+    for g in /sys/class/devfreq/*/governor; do
+        [ -w "$g" ] && echo performance > "$g" 2>/dev/null
+    done
+}
+
+setup_kgsl() {
+    try_modprobe kgsl
+    modprobe -i msm_kgsl 2>/dev/null || true
+    K=/sys/class/kgsl/kgsl-3d0
+    [ -w "$K/devfreq/governor" ] && echo performance > "$K/devfreq/governor" 2>/dev/null
+    [ -f "$K/force_clk_on" ] && echo 1 > "$K/force_clk_on" 2>/dev/null
+    [ -f "$K/force_bus_on" ] && echo 1 > "$K/force_bus_on" 2>/dev/null
+    [ -f "$K/force_rail_on" ] && echo 1 > "$K/force_rail_on" 2>/dev/null
+    [ -f "$K/idle_timer" ] && echo 10000 > "$K/idle_timer" 2>/dev/null
+    [ -f "$K/min_pwrlevel" ] && echo 0 > "$K/min_pwrlevel" 2>/dev/null
+}
+
+pin_irqs_and_workqueues() {
+    echo 1 > /sys/devices/virtual/workqueue/cpumask 2>/dev/null || true
+    for irq in /proc/irq/*/smp_affinity; do
+        echo 1 > "$irq" 2>/dev/null || true
+    done
+}
+
+setup_emmc() {
+    for q in /sys/block/mmcblk*/queue; do
+        [ -w "$q/scheduler" ] && echo none > "$q/scheduler" 2>/dev/null
+        [ -w "$q/read_ahead_kb" ] && echo 2048 > "$q/read_ahead_kb" 2>/dev/null
+    done
+}
+
+prepare_shm() {
+    mkdir -p /dev/shm
+    mount -o remount,huge=always /dev/shm 2>/dev/null || true
+    copied=0
+    if [ -r "$MODEL" ] && [ ! -e "$SHM_MODEL" ]; then cp "$MODEL" "$SHM_MODEL"; copied=1; fi
+    if [ -r "$DRAFT_MODEL" ] && [ ! -e "$SHM_DRAFT" ]; then cp "$DRAFT_MODEL" "$SHM_DRAFT"; copied=1; fi
+    # Free the source page cache: the model now lives in the RAM disk.
+    if [ $copied = 1 ]; then sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; fi
+    return 0
+}
+
+setup_vm() {
+    ulimit -l unlimited 2>/dev/null || true
+    echo 1   > /proc/sys/vm/swappiness 2>/dev/null
+    echo 10  > /proc/sys/vm/dirty_ratio 2>/dev/null
+    echo 0   > /proc/sys/vm/zone_reclaim_mode 2>/dev/null
+    echo 50  > /proc/sys/vm/vfs_cache_pressure 2>/dev/null
+    echo 0   > /proc/sys/vm/page-cluster 2>/dev/null
+    echo 1   > /proc/sys/vm/overcommit_memory 2>/dev/null
+    echo -1  > /proc/sys/kernel/sched_rt_runtime_us 2>/dev/null
+    echo 1   > /proc/sys/net/ipv4/tcp_low_latency 2>/dev/null
+    echo 4194304 > /proc/sys/net/core/rmem_max 2>/dev/null
+    echo 4194304 > /proc/sys/net/core/wmem_max 2>/dev/null
+    echo 0  > /proc/sys/kernel/numa_balancing 2>/dev/null
+    echo 10 > /proc/sys/vm/stat_interval 2>/dev/null
+    echo 0  > /proc/sys/kernel/nmi_watchdog 2>/dev/null
+    echo 0  > /proc/sys/kernel/watchdog 2>/dev/null
+    echo 0  > /proc/sys/kernel/sched_energy_aware 2>/dev/null
+    [ -w /proc/sys/vm/compaction_proactiveness ] && echo 0 > /proc/sys/vm/compaction_proactiveness 2>/dev/null
+    for s in 64kB 512kB 2048kB; do
+        t=/sys/kernel/mm/transparent_hugepage/hugepages-$s/enabled
+        [ -w "$t" ] && echo always > "$t" 2>/dev/null
+    done
+    [ -w /sys/kernel/mm/transparent_hugepage/khugepaged/pages_to_scan ] && \
+        echo 0 > /sys/kernel/mm/transparent_hugepage/khugepaged/pages_to_scan 2>/dev/null
+}
+
+setup_zram() {
+    try_modprobe zram
+    [ -b /dev/zram0 ] || return 0
+    swapoff /dev/zram0 2>/dev/null
+    echo 1 > /sys/block/zram0/reset 2>/dev/null
+    echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null
+    echo "$ZRAM_SIZE" > /sys/block/zram0/disksize
+    mkswap /dev/zram0 >/dev/null 2>&1
+    swapon -p 100 /dev/zram0 2>/dev/null
+}
+
+setup_opencl_cache() {
+    mkdir -p /var/cache/opencl
+    [ -d /usr/share/opencl-cache ] && cp -a /usr/share/opencl-cache/. /var/cache/opencl/ 2>/dev/null
+    export OPENCL_CACHE_DIR=/var/cache/opencl
+}
+
+mark_boot_successful() {
+    [ "$MARK_BOOT_SUCCESSFUL" = "1" ] || return 0
+    command -v qbootctl >/dev/null 2>&1 || return 0
+    qbootctl -m >/dev/null 2>&1 || qbootctl --mark-boot-successful >/dev/null 2>&1 || true
+}
+
+start_llama() {
+    [ "$START_LLAMA" = "1" ] || return 0
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        log "llama-server already running"
+        return 0
+    fi
+    [ -r "$SHM_MODEL" ] || { log "no model at $SHM_MODEL, not starting llama-server"; return 0; }
+    setup_opencl_cache
+    ulimit -l unlimited 2>/dev/null || true
+    export GGML_OPENCL_ADRENO_XMEM_GEMM="${OPENCL_XMEM_GEMM:-1}"
+    [ -n "$OPENCL_LARGE_BUFFER" ] && export GGML_OPENCL_ADRENO_USE_LARGE_BUFFER=1
+    [ -n "$OPENCL_FA_TUNE" ] && export GGML_OPENCL_FA_TUNE
+    [ -n "$OPENCL_E17_QUIRKS" ] && export GGML_OPENCL_ADRENO_E17_QUIRKS=1
+    set -- /usr/bin/llama-server --host 0.0.0.0 --port "$LLAMA_PORT" \
+        -m "$SHM_MODEL" -ngl 99 -t 3 -tb 3 -c "$LLAMA_CTX" -b "$LLAMA_BATCH" -ub "$LLAMA_UBATCH" \
+        -np 1 --no-webui --no-warmup -fa on --load-mode "$LOAD_MODE" -cram "$CACHE_RAM" \
+        --cache-type-k "$KV_TYPE" --cache-type-v "$KV_TYPE" --cache-reuse 256
+    if [ -r "$SHM_DRAFT" ]; then
+        set -- "$@" -md "$SHM_DRAFT" --draft-max 5
+    fi
+    chrt -r 50 taskset -c 1-3 "$@" >>"$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    log "llama-server started (pid $(cat "$PIDFILE"))"
+}
+
+stop_llama() {
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"
+    fi
+}
+
+case "$1" in
+    start)
+        setup_usb_gadget
+        start_usb_dhcp
+        mark_boot_successful
+        setup_governors
+        setup_kgsl
+        pin_irqs_and_workqueues
+        setup_emmc
+        prepare_shm
+        setup_vm
+        setup_zram
+        start_llama
+        ;;
+    stop)
+        stop_llama
+        ;;
+    restart)
+        stop_llama
+        start_llama
+        ;;
+    status)
+        if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+            echo "llama-server running (pid $(cat "$PIDFILE"))"
+        else
+            echo "llama-server not running"
+            exit 3
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status}"
+        exit 1
+        ;;
+esac
+
+exit 0
