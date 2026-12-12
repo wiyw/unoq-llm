@@ -8,6 +8,24 @@ This is the `uno-q` machine from
 [meta-qcom-arduino](https://github.com/qualcomm-linux/meta-qcom-arduino) plus a layer of
 performance and low-footprint customizations described below.
 
+## Status
+
+- **Build:** green. `core-image-minimal` builds for `uno-q` (all 5808 tasks), the layer
+  parses cleanly with `bitbake-layers show-recipes`, and `yocto-check-layer` passes
+  (README/SECURITY/parse/layerseries/patch checks).
+- **Hardware bring-up:** in progress. The image does not reach userspace on a UNO Q
+  yet: Qualcomm ABL loads U-Boot, but the EFI boot chain returns to U-Boot fastboot
+  instead of handing off to the kernel, so `usb0` never enumerates. The image itself
+  checks out offline: the UKI carries the expected cmdline, the initramfs honours
+  `init=`, the rootfs has `preinit`/sysvinit/`llm-setup`/`llama-server`, and the USB
+  controller is OTG.
+- **Board state:** restored to the official Arduino Debian image via EDL after the
+  failed bring-up attempts.
+- **Next:** rebuild the ESP as a BLS type #1 entry (plain kernel + initrd + loader
+  entry, the layout Arduino ships) instead of a UKI, and add a USB ACM debug console so
+  the kernel log is readable without a serial adapter. The `tune-llama.sh` sweep runs
+  once the board boots.
+
 ## Hardware
 
 | Part | Details |

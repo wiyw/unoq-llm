@@ -36,10 +36,11 @@ EXTRA_OECMAKE = " \
     -DLLAMA_BUILD_EXAMPLES=OFF \
     -DLLAMA_BUILD_SERVER=ON \
     -DLLAMA_CURL=OFF \
+    -DLLAMA_OPENSSL=OFF \
 "
 
-CFLAGS:append = " -O3 -mcpu=cortex-a53+crc+crypto -mtune=cortex-a53 -ffast-math -flto -fno-plt -fomit-frame-pointer -funroll-loops"
-CXXFLAGS:append = " -O3 -mcpu=cortex-a53+crc+crypto -mtune=cortex-a53 -ffast-math -flto -fno-plt -fomit-frame-pointer -funroll-loops"
+CFLAGS:append = " -O3 -mcpu=cortex-a53+crc+crypto -mtune=cortex-a53 -ffast-math -fno-finite-math-only -flto -fno-plt -fomit-frame-pointer -funroll-loops"
+CXXFLAGS:append = " -O3 -mcpu=cortex-a53+crc+crypto -mtune=cortex-a53 -ffast-math -fno-finite-math-only -flto -fno-plt -fomit-frame-pointer -funroll-loops"
 
 RDEPENDS:${PN} += "qcom-adreno-cl kgsl-dlkm opencl-icd-loader"
 
@@ -53,3 +54,5 @@ do_install() {
         install -m 0755 "$bin" ${D}${bindir}/
     done
 }
+
+PACKAGE_DEBUG_SPLIT_STYLE = "debug-without-src"
