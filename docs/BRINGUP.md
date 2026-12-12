@@ -77,9 +77,24 @@ is observed through USB re-enumeration, which is ambiguous.
   (`PACKAGE_DEBUG_SPLIT_STYLE = "debug-without-src"`), empty dirs unshipped,
   host ownership from a pseudo lock race after killing a build.
 
+## kexec results (not trustworthy as an oracle)
+
+- Tested via `kexec_load` from the running Debian system: our kernel Image,
+  the same Image with a debug initramfs, and a stock-BSP kernel built without
+  our config fragment (`SRC_URI:remove` of `speed.cfg`).
+- All of them behave the same way: the board reboots and comes back on
+  Debian's kernel. Even the stock, CI-tested BSP kernel does this.
+- Conclusion: kexec on this board cannot distinguish "kernel is fine" from
+  "kernel crashed", so the config-fragment hypothesis is unresolved but no
+  longer supported by this evidence. Our kernel does boot in QEMU, bare and
+  under UEFI, with both configs.
+
 ## Current state
 
 Unresolved: why the Yocto image does not boot on the board while the official
-Debian image does. The kernel is not obviously at fault. Next steps:
-serial console on `ttyMSM0`, or a stock-BSP build as a baseline, or deploy the
-llama.cpp stack onto the working Debian image and measure there.
+Debian image does. The kernel is not obviously at fault, and every no-serial
+experiment (kexec, ESP kernel swaps, QEMU) has been inconclusive or
+confounded. The reliable next step is a serial console on `ttyMSM0` - any
+USB-TTL source works, including another Arduino/MCU board wired as a bridge.
+Alternatives: deploy the tuned llama.cpp stack onto the working Debian image
+and measure there, or a full stock-BSP image build as a last blind bisect.
