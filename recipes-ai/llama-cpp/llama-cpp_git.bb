@@ -6,7 +6,6 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=223b26b3c1143120c87e2b13111d3e99"
 SRC_URI = "git://github.com/ggml-org/llama.cpp.git;branch=master;protocol=https"
 SRCREV = "442cadfdc8172caac4c84efef515c4bccd912d40"
 
-S = "${WORKDIR}/git"
 
 COMPATIBLE_MACHINE = "uno-q"
 
