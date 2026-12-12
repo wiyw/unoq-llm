@@ -11,20 +11,22 @@ performance and low-footprint customizations described below.
 ## Status
 
 - **Build:** green. `core-image-minimal` builds for `uno-q` (all 5808 tasks), the layer
-  parses cleanly with `bitbake-layers show-recipes`, and `yocto-check-layer` passes
-  (README/SECURITY/parse/layerseries/patch checks).
-- **Hardware bring-up:** in progress. The image does not reach userspace on a UNO Q
-  yet: Qualcomm ABL loads U-Boot, but the EFI boot chain returns to U-Boot fastboot
-  instead of handing off to the kernel, so `usb0` never enumerates. The image itself
-  checks out offline: the UKI carries the expected cmdline, the initramfs honours
-  `init=`, the rootfs has `preinit`/sysvinit/`llm-setup`/`llama-server`, and the USB
-  controller is OTG.
-- **Board state:** restored to the official Arduino Debian image via EDL after the
-  failed bring-up attempts.
-- **Next:** rebuild the ESP as a BLS type #1 entry (plain kernel + initrd + loader
-  entry, the layout Arduino ships) instead of a UKI, and add a USB ACM debug console so
-  the kernel log is readable without a serial adapter. The `tune-llama.sh` sweep runs
-  once the board boots.
+  parses cleanly with `bitbake-layers show-recipes`, and `yocto-check-layer` passes.
+- **Hardware bring-up:** blocked on the board-specific boot handoff. Our kernel boots
+  in QEMU both bare and under real UEFI firmware, and its config is nearly identical
+  to the working Debian kernel, but the Yocto image never reaches userspace on the
+  UNO Q. ABL/U-Boot end up in fastboot with slot A marked unbootable. There is no
+  serial console (`ttyMSM0`), so each test only shows USB re-enumeration, which is
+  ambiguous.
+- **Reference:** Arduino's official Debian image boots on the same board and is used
+  as the known-good comparison (systemd-boot + BLS type #1 entry, same U-Boot commit,
+  empty `misc` environment).
+- **Board state:** official Debian restored via EDL; a kexec/ESP experiment may leave
+  a test kernel on the ESP until the official ESP is written back.
+- **Next:** serial console on `ttyMSM0`, or a stock-BSP build as a baseline, or deploy
+  the tuned llama.cpp stack onto the working Debian image and measure there. The
+  full investigation log is in [docs/BRINGUP.md](docs/BRINGUP.md); the `tune-llama.sh`
+  sweep runs once the board boots our image.
 
 ## Hardware
 
