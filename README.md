@@ -30,7 +30,7 @@ performance and low-footprint customizations described below.
 - **USB-C networking:** the port is a configfs USB gadget (`usb0`, ECM by default so macOS
   works natively, RNDIS optional for Windows) at `192.168.7.2/24` with busybox `udhcpd`
   handing the host `192.168.7.10`.
-- **SSH:** `dropbear`, root login with an empty password (`debug-tweaks`) for bench use.
+- **SSH:** `dropbear`, root login with an empty password (`empty-root-password` + `allow-root-login`) for bench use.
 - **adbd disabled:** `android-tools-adbd` is excluded and any foreign gadget is unbound
   from the UDC, so `usb0` owns the port exclusively.
 - **GPU/OpenCL:** `qcom-adreno-cl` (provides `virtual-opencl-icd`) + `kgsl-dlkm` +
@@ -168,7 +168,7 @@ bitbake-layers show-recipes llama-cpp
 
 ## Caveats
 
-- `debug-tweaks` means root SSH with an empty password: bench/lab use only.
+- `empty-root-password` + `allow-root-login` means root SSH with an empty password: bench/lab use only.
 - SSH host keys are regenerated on every boot (read-only rootfs, keys live in
   tmpfs), so the Mac will see a new key each time. Add to `~/.ssh/config`:
   ```

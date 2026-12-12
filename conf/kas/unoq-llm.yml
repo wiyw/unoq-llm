@@ -25,7 +25,7 @@ local_conf_header:
     IMAGE_LINGUAS = ""
     NO_RECOMMENDATIONS = "1"
     IMAGE_FEATURES += "read-only-rootfs"
-    EXTRA_IMAGE_FEATURES += "debug-tweaks ssh-server-dropbear"
+    EXTRA_IMAGE_FEATURES += "allow-empty-password empty-root-password allow-root-login ssh-server-dropbear"
     IMAGE_INSTALL:append = " dropbear llama-cpp llm-setup iproute2 util-linux kmod qbootctl linux-firmware-qcom-adreno-a702 linux-firmware-qcom-qcm2290-adreno qcom-adreno-cl kgsl-dlkm opencl-icd-loader"
     IMAGE_INSTALL:remove = "android-tools-adbd android-tools-adbd-cmdline"
     BAD_RECOMMENDATIONS += "android-tools-adbd android-tools-adbd-cmdline"
