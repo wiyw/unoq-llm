@@ -46,6 +46,6 @@ if [ -n "$DROPBEAR" ]; then
     fi
 fi
 
-[ -x /etc/init.d/llm-setup ] && /etc/init.d/llm-setup start
+[ -x /etc/init.d/llm-setup ] && /etc/init.d/llm-setup start >/var/log/llm-setup.log 2>&1 &
 
 exec /sbin/init

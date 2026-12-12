@@ -153,9 +153,29 @@ ROM, so the board is recoverable.
   and GPU offload with `llama-bench` (it stops the server first and restores it after,
   logs frequencies and thermal zones, and writes `/tmp/llama-bench.txt`).
 
+## Maintainer / contributing
+
+Maintainer: wiyw <207949873+wiyw@users.noreply.github.com>
+
+Patches are welcome as pull requests, or with `git send-email` to the address
+above (`git format-patch` output, Yocto-style signed-off-by). When changing
+recipes, validate with:
+
+```sh
+kas dump meta-qcom-arduino/ci/uno-q.yml:meta-unoq-llm/conf/kas/unoq-llm.yml
+bitbake-layers show-recipes llama-cpp
+```
+
 ## Caveats
 
 - `debug-tweaks` means root SSH with an empty password: bench/lab use only.
+- SSH host keys are regenerated on every boot (read-only rootfs, keys live in
+  tmpfs), so the Mac will see a new key each time. Add to `~/.ssh/config`:
+  ```
+  Host 192.168.7.2
+      StrictHostKeyChecking accept-new
+      UserKnownHostsFile /dev/null
+  ```
 - q8_0 KV + flash attention can hit the Adreno `SET_ROWS` bug on some drivers; set
   `KV_TYPE="f16"` in `/etc/default/llm-setup` if a run crashes.
 - `--flash-attn` syntax drifts across llama.cpp versions; this layer uses

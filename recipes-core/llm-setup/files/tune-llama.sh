@@ -66,8 +66,9 @@ run() {
         run -t 3 -b 512 -fa "$fa"
     done
     run -t 3 -b 512 -fa 1 -ctk q8_0 -ctv q8_0
-    for ngl in 0 99; do
+    for ngl in 0 20 50 99; do
         run -t 3 -b 512 -ngl "$ngl"
     done
+    run -t 3 -b 512 -ngl 99 -nkvo
     snapshot end
 } 2>&1 | tee "$OUT"

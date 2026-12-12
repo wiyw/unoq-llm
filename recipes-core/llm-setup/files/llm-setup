@@ -10,6 +10,7 @@
 
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 PIDFILE=/run/llama-server.pid
+LOCKDIR=/run/llm-setup.lock
 LOG=/var/log/llama-server.log
 
 [ -r /etc/default/llm-setup ] && . /etc/default/llm-setup
@@ -236,6 +237,8 @@ stop_llama() {
 
 case "$1" in
     start)
+        mkdir "$LOCKDIR" 2>/dev/null || exit 0
+        trap "rmdir \"$LOCKDIR\"" EXIT
         setup_usb_gadget
         start_usb_dhcp
         mark_boot_successful
