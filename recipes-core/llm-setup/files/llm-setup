@@ -21,6 +21,7 @@ LOG=/var/log/llama-server.log
 : "${LLAMA_BATCH:=512}"
 : "${LLAMA_UBATCH:=512}"
 : "${KV_TYPE:=q8_0}"
+: "${ADBD:=0}"
 : "${LOAD_MODE:=mmap+mlock}"
 : "${CACHE_RAM:=256}"
 : "${GADGET_FUNCTION:=ecm}"
@@ -85,6 +86,17 @@ setup_usb_gadget() {
     for p in /sys/bus/usb/devices/*/power/control; do
         echo on > "$p" 2>/dev/null || true
     done
+}
+
+start_adbd() {
+    [ "${ADBD:-0}" = "1" ] || return 0
+    command -v adbd >/dev/null 2>&1 || { log "adbd requested but not installed"; return 0; }
+    mkdir -p /dev/usb-ffs/adb
+    mount -t functionfs adb /dev/usb-ffs/adb 2>/dev/null || true
+    mkdir -p "$G/functions/ffs.adb"
+    [ -e "$G/configs/c.1/ffs.adb" ] || ln -s "$G/functions/ffs.adb" "$G/configs/c.1/"
+    adbd &
+    log "adbd started"
 }
 
 start_usb_dhcp() {
@@ -241,6 +253,7 @@ case "$1" in
         trap "rmdir \"$LOCKDIR\"" EXIT
         setup_usb_gadget
         start_usb_dhcp
+        start_adbd
         mark_boot_successful
         setup_governors
         setup_kgsl

@@ -115,6 +115,7 @@ the weight format Qualcomm's OpenCL kernels are tuned for.
 ```
 conf/layer.conf                              layer registration
 conf/kas/unoq-llm.yml                         kas fragment: local.conf settings + layer
+conf/kas/unoq-llm-adbd.yml                    opt-in adbd debug fragment
 recipes-ai/llama-cpp/llama-cpp_git.bb         llama.cpp with Adreno OpenCL
 recipes-core/busybox/busybox_%.bbappend       enables the mdev applet
 recipes-core/busybox/busybox/mdev.cfg         busybox config fragment
@@ -169,6 +170,9 @@ ROM, so the board is recoverable.
   the device's DHCP server; use `USB_DHCP="0"` and a static `192.168.7.1` on the Mac if you
   prefer.
 - `llama-server` listens on `:8080`.
+- For an adb debug build, copy `conf/kas/unoq-llm-adbd.yml` into the BSP checkout
+  and append it to the kas command (kas only composes files from the same repo);
+  it bundles `android-tools-adbd` and `llm-setup` starts it (`ADBD=1`).
 - Run `/usr/bin/tune-llama.sh` to sweep threads, batch/ubatch, KV type, flash attention
   and GPU offload with `llama-bench` (it stops the server first and restores it after,
   logs frequencies and thermal zones, and writes `/tmp/llama-bench.txt`).

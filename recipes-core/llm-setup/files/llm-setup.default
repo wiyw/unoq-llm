@@ -18,3 +18,4 @@ OPENCL_XMEM_GEMM="1"
 # OPENCL_E17_QUIRKS="1"
 LOAD_MODE="mmap+mlock"  # mlock = old --no-mmap (duplicates the model in RAM with /dev/shm)
 CACHE_RAM="256"         # MiB of prompt cache; llama.cpp defaults to 8192
+ADBD="0"               # 1 = start adbd on the USB gadget (debug builds)

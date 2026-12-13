@@ -1,0 +1,8 @@
+header:
+  version: 14
+
+# Debug build: bundle adbd and let llm-setup start it (ADBD=1).
+local_conf_header:
+  unoq-adbd: |
+    UNOQ_ADBD = "1"
+    IMAGE_INSTALL:append = " android-tools-adbd"
